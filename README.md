@@ -1,16 +1,16 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Shiori
+
+Local EPUB book reader with dictionary lookups and RAG-based Q&A (summaries and questions about the book).
 
 ## Getting Started
 
-First, run the development server:
+1. Copy `.env.example` to `.env.local` and fill in:
+   - **GOOGLE_API_KEY** – [Google AI Studio](https://aistudio.google.com/apikey) (for Gemini embeddings and chat).
+   - **PINECONE_API_KEY** and **PINECONE_INDEX_NAME** – [Pinecone](https://app.pinecone.io/) vector index (dimension **3072** for Gemini `embedding-001`).
+
+2. Run the dev server:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
 bun dev
 ```
 
