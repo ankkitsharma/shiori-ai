@@ -20,10 +20,9 @@ interface BookChatSheetProps {
   bookId: string;
   bookTitle: string;
   getCurrentChapter: () => Promise<{
-    id: string;
-    title: string;
-    text: string;
-  } | null>;
+    chapter: { id: string; title: string; text: string } | null;
+    reason?: string;
+  }>;
 }
 
 export function BookChatSheet({
@@ -50,11 +49,19 @@ export function BookChatSheet({
 
     setInput("");
     setError(null);
-    setMessages((prev) => [...prev, { role: "user", content: text }]);
     setLoading(true);
 
     try {
-      const chapter = await getCurrentChapter();
+      const { chapter, reason } = await getCurrentChapter();
+      if (!chapter) {
+        setError(
+          reason ??
+            "Go to a chapter in the book first, then ask your question.",
+        );
+        setLoading(false);
+        return;
+      }
+      setMessages((prev) => [...prev, { role: "user", content: text }]);
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -62,11 +69,9 @@ export function BookChatSheet({
           bookId,
           bookTitle,
           message: text,
-          ...(chapter && {
-            chapterId: chapter.id,
-            chapterTitle: chapter.title,
-            chapterText: chapter.text,
-          }),
+          chapterId: chapter.id,
+          chapterTitle: chapter.title,
+          chapterText: chapter.text,
         }),
       });
       const data = await res.json();
@@ -107,6 +112,7 @@ export function BookChatSheet({
             <p className="text-sm text-muted-foreground">
               Ask for a summary of this chapter, or ask any question about the
               book. Summaries use the full chapter; questions use the index.
+              Make sure you&apos;re on a chapter in the book before asking.
             </p>
           )}
           {messages.map((m, i) => (
