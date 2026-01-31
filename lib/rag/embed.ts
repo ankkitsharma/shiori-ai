@@ -163,3 +163,22 @@ export async function retrieveContext(
     sources,
   };
 }
+
+/** Returns true if the given chapter is already indexed for this book. */
+export async function isChapterIndexed(
+  bookId: string,
+  chapterId: string,
+): Promise<boolean> {
+  const embeddings = getEmbeddings();
+  const index = getPineconeIndex();
+  const ns = index.namespace(bookId);
+  const queryVector = await embeddings.embedQuery("chapter");
+  if (!queryVector?.length) return false;
+  const result = await ns.query({
+    vector: queryVector,
+    topK: 1,
+    includeMetadata: false,
+    filter: { chapterId: { $eq: chapterId } },
+  });
+  return (result.matches?.length ?? 0) > 0;
+}

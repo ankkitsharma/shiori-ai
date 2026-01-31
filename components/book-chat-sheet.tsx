@@ -17,9 +17,13 @@ export interface ChatMessage {
 interface BookChatSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  bookId: string | null;
+  bookId: string;
   bookTitle: string;
-  chapterId?: string | null;
+  getCurrentChapter: () => Promise<{
+    id: string;
+    title: string;
+    text: string;
+  } | null>;
 }
 
 export function BookChatSheet({
@@ -27,7 +31,7 @@ export function BookChatSheet({
   onOpenChange,
   bookId,
   bookTitle,
-  chapterId,
+  getCurrentChapter,
 }: BookChatSheetProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -42,7 +46,7 @@ export function BookChatSheet({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = input.trim();
-    if (!text || !bookId || loading) return;
+    if (!text || loading) return;
 
     setInput("");
     setError(null);
@@ -50,13 +54,19 @@ export function BookChatSheet({
     setLoading(true);
 
     try {
+      const chapter = await getCurrentChapter();
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bookId,
+          bookTitle,
           message: text,
-          ...(chapterId && { chapterId }),
+          ...(chapter && {
+            chapterId: chapter.id,
+            chapterTitle: chapter.title,
+            chapterText: chapter.text,
+          }),
         }),
       });
       const data = await res.json();
@@ -92,50 +102,41 @@ export function BookChatSheet({
           <SheetTitle className="font-serif">Ask about this book</SheetTitle>
         </SheetHeader>
         <p className="mt-1 text-sm text-muted-foreground">{bookTitle}</p>
-        {!bookId ? (
-          <p className="mt-4 text-sm text-muted-foreground">
-            Index the book first using &quot;Index for Q&amp;A&quot; in the
-            header.
-          </p>
-        ) : (
-          <>
-            <div className="mt-4 flex-1 overflow-y-auto space-y-4 min-h-0">
-              {messages.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  Ask for a summary, or ask any question about the book. Answers
-                  are based on the indexed text.
-                </p>
-              )}
-              {messages.map((m, i) => (
-                <div
-                  key={i}
-                  className={
-                    m.role === "user"
-                      ? "ml-4 rounded-lg bg-muted px-3 py-2 text-sm"
-                      : "mr-4 rounded-lg border px-3 py-2 text-sm"
-                  }
-                >
-                  {m.content}
-                </div>
-              ))}
-              {error && <p className="text-sm text-destructive">{error}</p>}
-              <div ref={bottomRef} />
+        <div className="mt-4 flex-1 overflow-y-auto space-y-4 min-h-0">
+          {messages.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              Ask for a summary of this chapter, or ask any question about the
+              book. Summaries use the full chapter; questions use the index.
+            </p>
+          )}
+          {messages.map((m, i) => (
+            <div
+              key={i}
+              className={
+                m.role === "user"
+                  ? "ml-4 rounded-lg bg-muted px-3 py-2 text-sm"
+                  : "mr-4 rounded-lg border px-3 py-2 text-sm"
+              }
+            >
+              {m.content}
             </div>
-            <form onSubmit={handleSubmit} className="mt-4 flex gap-2">
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask a question..."
-                className="flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
-                disabled={loading || !bookId}
-              />
-              <Button type="submit" size="sm" disabled={loading || !bookId}>
-                {loading ? "..." : "Send"}
-              </Button>
-            </form>
-          </>
-        )}
+          ))}
+          {error && <p className="text-sm text-destructive">{error}</p>}
+          <div ref={bottomRef} />
+        </div>
+        <form onSubmit={handleSubmit} className="mt-4 flex gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Ask a question or ask for a summary..."
+            className="flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+            disabled={loading}
+          />
+          <Button type="submit" size="sm" disabled={loading}>
+            {loading ? "..." : "Send"}
+          </Button>
+        </form>
       </SheetContent>
     </Sheet>
   );

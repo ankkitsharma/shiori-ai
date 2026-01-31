@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import { ReactReader } from "react-reader";
 import type { Rendition } from "epubjs";
 import type { Book } from "epubjs";
+import { BookOpen, Search, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DefinitionSheet } from "@/components/definition-sheet";
 import { BookChatSheet } from "@/components/book-chat-sheet";
@@ -25,15 +26,28 @@ export function EpubReader({
   const [location, setLocation] = useState<string | number>(0);
   const [definitionWord, setDefinitionWord] = useState<string | null>(null);
   const [definitionOpen, setDefinitionOpen] = useState(false);
-  const [bookId, setBookId] = useState<string | null>(null);
-  const [indexedChapterId, setIndexedChapterId] = useState<string | null>(null);
+  const [selectedText, setSelectedText] = useState<string | null>(null);
+  const [selectionDialogOpen, setSelectionDialogOpen] = useState(false);
+  const [bookId] = useState(() => crypto.randomUUID());
   const [chatOpen, setChatOpen] = useState(false);
-  const [indexing, setIndexing] = useState(false);
-  const [indexError, setIndexError] = useState<string | null>(null);
+
+  const isSingleWord =
+    selectedText != null && selectedText.trim().split(/\s+/).length === 1;
+  const dictionaryWord =
+    isSingleWord && selectedText
+      ? (selectedText
+          .trim()
+          .split(/\s+/)[0]
+          ?.replace(/[^a-zA-Z'-]/g, "") ?? "")
+      : null;
   const bookRef = useRef<Book | null>(null);
   const renditionRef = useRef<Rendition | null>(null);
 
-  const handleIndexBook = async () => {
+  const getCurrentChapter = async (): Promise<{
+    id: string;
+    title: string;
+    text: string;
+  } | null> => {
     const book = bookRef.current;
     const spine = book?.spine as
       | {
@@ -46,18 +60,10 @@ export function EpubReader({
         }
       | undefined;
     const items = spine?.spineItems;
-    if (!items?.length) {
-      setIndexError("Book not ready. Wait for it to load, then try again.");
-      return;
-    }
+    if (!items?.length) return null;
     const currentIndex = renditionRef.current?.location?.start?.index ?? 0;
     const section = items[Math.min(currentIndex, items.length - 1)];
-    if (!section) {
-      setIndexError("Could not determine current chapter.");
-      return;
-    }
-    setIndexing(true);
-    setIndexError(null);
+    if (!section) return null;
     try {
       await section.load();
       const doc = section.document as Document | undefined;
@@ -65,38 +71,13 @@ export function EpubReader({
         doc?.body?.innerText?.trim() ??
         doc?.documentElement?.textContent?.trim() ??
         "";
-      if (!text) {
-        setIndexError("This chapter has no text to index.");
-        return;
-      }
-      if (text.length > MAX_CHAPTER_CHARS) {
-        setIndexError(
-          "This chapter is too long to index (over 200 pages). Try a different chapter.",
-        );
-        return;
-      }
-      const chapterId = section.idref ?? `ch${currentIndex}`;
-      const chapterTitle = section.href ?? `Chapter ${currentIndex + 1}`;
-      const chapters = [{ id: chapterId, title: chapterTitle, text }];
-      const id = bookId ?? crypto.randomUUID();
-      const res = await fetch("/api/book/embed", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookId: id,
-          bookTitle,
-          chapters,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Indexing failed");
-      setBookId(id);
-      setIndexedChapterId(chapterId);
-      setChatOpen(true);
-    } catch (err) {
-      setIndexError(err instanceof Error ? err.message : "Indexing failed");
-    } finally {
-      setIndexing(false);
+      if (!text) return null;
+      if (text.length > MAX_CHAPTER_CHARS) return null;
+      const id = section.idref ?? `ch${currentIndex}`;
+      const title = section.href ?? `Chapter ${currentIndex + 1}`;
+      return { id, title, text };
+    } catch {
+      return null;
     }
   };
 
@@ -113,15 +94,6 @@ export function EpubReader({
           <Button
             variant="outline"
             size="sm"
-            onClick={handleIndexBook}
-            disabled={indexing}
-            title="Index current chapter for summaries and Q&A"
-          >
-            {indexing ? "Indexing…" : "Index for Q&A"}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
             onClick={() => setChatOpen(true)}
             title="Ask about this book"
           >
@@ -132,11 +104,6 @@ export function EpubReader({
           </Button>
         </div>
       </header>
-      {indexError && (
-        <p className="bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {indexError}
-        </p>
-      )}
       <div className="relative min-h-0 flex-1">
         <div className="h-full min-h-[calc(100vh-theme(spacing.14))]">
           <ReactReader
@@ -155,12 +122,8 @@ export function EpubReader({
                   const range = rendition.getRange(cfiRange);
                   const text = range?.toString?.()?.trim?.() ?? "";
                   if (!text) return;
-                  const word =
-                    text.split(/\s+/)[0]?.replace(/[^a-zA-Z'-]/g, "") ?? "";
-                  if (word) {
-                    setDefinitionWord(word);
-                    setDefinitionOpen(true);
-                  }
+                  setSelectedText(text);
+                  setSelectionDialogOpen(true);
                   contents.window?.getSelection?.()?.removeAllRanges?.();
                 } catch {
                   // ignore
@@ -174,6 +137,78 @@ export function EpubReader({
           />
         </div>
       </div>
+      {selectionDialogOpen && selectedText && (
+        <>
+          <button
+            type="button"
+            className="fixed inset-0 z-40 cursor-default"
+            aria-label="Close selection menu"
+            onClick={() => {
+              setSelectionDialogOpen(false);
+              setSelectedText(null);
+            }}
+          />
+          <div
+            className="fixed bottom-8 left-1/2 z-50 flex -translate-x-1/2 items-center gap-1 rounded-lg border bg-background px-2 py-1.5 shadow-lg"
+            role="dialog"
+            aria-label="Selection actions"
+          >
+            {isSingleWord && dictionaryWord && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1.5 px-2"
+                title="Search in dictionary"
+                onClick={() => {
+                  setDefinitionWord(dictionaryWord);
+                  setDefinitionOpen(true);
+                  setSelectionDialogOpen(false);
+                  setSelectedText(null);
+                }}
+              >
+                <BookOpen className="size-4" />
+                <span className="text-xs">Dictionary</span>
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 px-2"
+              title="Search on Google"
+              onClick={() => {
+                window.open(
+                  `https://www.google.com/search?q=${encodeURIComponent(selectedText)}`,
+                  "_blank",
+                  "noopener,noreferrer",
+                );
+                setSelectionDialogOpen(false);
+                setSelectedText(null);
+              }}
+            >
+              <Search className="size-4" />
+              <span className="text-xs">Google</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 px-2"
+              title="Search on Wikipedia"
+              onClick={() => {
+                window.open(
+                  `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(selectedText)}`,
+                  "_blank",
+                  "noopener,noreferrer",
+                );
+                setSelectionDialogOpen(false);
+                setSelectedText(null);
+              }}
+            >
+              <Globe className="size-4" />
+              <span className="text-xs">Wikipedia</span>
+            </Button>
+          </div>
+        </>
+      )}
       <DefinitionSheet
         word={definitionWord}
         open={definitionOpen}
@@ -184,7 +219,7 @@ export function EpubReader({
         onOpenChange={setChatOpen}
         bookId={bookId}
         bookTitle={bookTitle}
-        chapterId={indexedChapterId}
+        getCurrentChapter={getCurrentChapter}
       />
     </div>
   );
