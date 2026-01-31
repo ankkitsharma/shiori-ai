@@ -2,7 +2,7 @@ import { GoogleGenerativeAIEmbeddings } from "@langchain/google-genai";
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
 import { Pinecone } from "@pinecone-database/pinecone";
 
-const EMBEDDING_MODEL = "embedding-001";
+const EMBEDDING_MODEL = "gemini-embedding-001";
 const CHUNK_SIZE = 800;
 const CHUNK_OVERLAP = 100;
 const TOP_K = 8;
